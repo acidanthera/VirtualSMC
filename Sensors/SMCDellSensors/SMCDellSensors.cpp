@@ -26,7 +26,7 @@ bool SMCDellSensors::init(OSDictionary *properties) {
 		SMIMonitor::createShared();
 
 	SMIMonitor::getShared()->fanMult = 1; //linux proposed to get nominal speed and if it high then change multiplier
-	OSNumber * Multiplier = OSDynamicCast(OSNumber, properties->getObject("FanMultiplier"));
+	OSNumber * Multiplier = properties ? OSDynamicCast(OSNumber, properties->getObject("FanMultiplier")) : nullptr;
 	if (Multiplier)
 		SMIMonitor::getShared()->fanMult = Multiplier->unsigned32BitValue();
 	return true;
@@ -219,7 +219,6 @@ IOReturn SMCDellSensors::IOSleepHandler(void *target, void *, UInt32 messageType
 	DBGLOG("sdell", "IOSleepHandler message type = 0x%x", messageType);
 
 	swNote->returnValue = 0;
-	acknowledgeSleepWakeNotification(swNote->powerRef);
 
 	auto that = OSDynamicCast(SMCDellSensors, reinterpret_cast<SMCDellSensors*>(target));
 
@@ -228,12 +227,13 @@ IOReturn SMCDellSensors::IOSleepHandler(void *target, void *, UInt32 messageType
 			that->eventTimer->cancelTimeout();
 		SMIMonitor::getShared()->handlePowerOff();
 	} else if (messageType == kIOMessageSystemHasPoweredOn || messageType == kIOMessageSystemWillNotSleep) {
-		auto that = OSDynamicCast(SMCDellSensors, reinterpret_cast<SMCDellSensors*>(target));
 		if (that && that->eventTimer)
 			that->eventTimer->setTimeoutMS(10000);
 		else
 			SMIMonitor::getShared()->handlePowerOn();
 	}
+
+	acknowledgeSleepWakeNotification(swNote->powerRef);
 
 	return kIOReturnSuccess;
 }

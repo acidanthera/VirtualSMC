@@ -72,6 +72,8 @@ int SMIMonitor::i8k_get_temp(int sensor, bool force_access) {
 		}
 		temp = smm_pkg.cmd & 0xff;
 	}
+	if (temp > I8K_MAX_TEMP)
+		return -1;
 	return temp;
 }
 
@@ -285,16 +287,30 @@ void SMIMonitor::handlePowerOff() {
 			UInt16 data = 0;
 			postSmcUpdate(KeyFS__, -1, &data, sizeof(data), true);
 		}
-		DBGLOG("sdell", "SMIMonitor switched to sleep state, smc updates before sleep: %zu", storedSmcUpdates.size());
-		while (storedSmcUpdates.size() != 0) { IOSleep(10); }
+		for (int tries = 0; tries < 50; ++tries) {
+			IOSimpleLockLock(queueLock);
+			size_t pending = storedSmcUpdates.size();
+			IOSimpleLockUnlock(queueLock);
+			if (pending == 0)
+				break;
+			IOSleep(10);
+		}
 		awake = false;
+		for (int tries = 0; tries < 20; ++tries) {
+			if (!atomic_load_explicit(&busy, memory_order_acquire))
+				break;
+			IOSleep(10);
+		}
 	}
 }
 
 void SMIMonitor::handlePowerOn() {
 	if (!awake) {
+		IOLockLock(mainLock);
 		awake = true;
 		ignore_new_smc_updates = false;
+		IOLockWakeup(mainLock, &awake, true);
+		IOLockUnlock(mainLock);
 		DBGLOG("sdell", "SMIMonitor switched to awake state");
 	}
 }
@@ -443,7 +459,7 @@ bool SMIMonitor::findTempSensors() {
 			state.tempInfo[tempCount].index = i;
 			int type = i8k_get_temp_type(i);
 			state.tempInfo[tempCount].type = static_cast<TempInfo::SMMTempSensorType>(type);
-			state.tempInfo[i].temp = rc;
+			state.tempInfo[tempCount].temp = rc;
 			DBGLOG("sdell", "Temp sensor %d has been detected, type %d, temp = %d", i, state.tempInfo[tempCount].type, rc);
 			tempCount++;
 		}
@@ -510,8 +526,16 @@ void SMIMonitor::updateSensorsLoop() {
 	i8k_set_fan_control_auto(); // force automatic control
 
 	while (true) {
-		
-		bool force_access = (--force_update_counter >= 0);
+		if (!awake) {
+			IOLockLock(mainLock);
+			while (!awake)
+				IOLockSleep(mainLock, &awake, THREAD_UNINT);
+			IOLockUnlock(mainLock);
+			continue;
+		}
+
+		int cnt = atomic_load_explicit(&force_update_counter, memory_order_relaxed);
+		bool force_access = (cnt > 0) && (atomic_fetch_sub_explicit(&force_update_counter, 1, memory_order_relaxed) > 0);
 
 		for (int i=0; i<fanCount && awake; ++i)
 		{
@@ -521,21 +545,23 @@ void SMIMonitor::updateSensorsLoop() {
 				state.fanInfo[i].speed = rc;
 			else
 				DBGLOG("sdell", "SMM reading error %d for fan %d", rc, sensor);
-			handleSmcUpdatesInIdle(4);
+			handleSmcUpdatesInIdle(10);
 		}
 
 		for (int i=0; i<tempCount && awake; ++i)
 		{
+			if (state.tempInfo[i].type == TempInfo::CPU)
+				continue;
 			int sensor = state.tempInfo[i].index;
 			int rc = i8k_get_temp(sensor, force_access);
 			if (rc >= 0)
 				state.tempInfo[i].temp = rc;
 			else
 				DBGLOG("sdell", "SMM reading error %d for temp sensor %d", rc, sensor);
-			handleSmcUpdatesInIdle(4);
+			handleSmcUpdatesInIdle(10);
 		}
 		
-		handleSmcUpdatesInIdle(5);
+		handleSmcUpdatesInIdle(10);
 	}
 }
 
