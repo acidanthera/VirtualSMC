@@ -15,7 +15,8 @@ SMC_RESULT F0Ac::readAccess() {
 }
 
 SMC_RESULT F0Mn::readAccess() {
-	UInt16 value = SMIMonitor::getShared()->state.fanInfo[index].minSpeed;
+	int raw = SMIMonitor::getShared()->state.fanInfo[index].minSpeed;
+	UInt16 value = (raw > 0) ? static_cast<UInt16>(raw) : 0;
 	*reinterpret_cast<uint16_t *>(data) = VirtualSMCAPI::encodeIntFp(SmcKeyTypeFpe2, value);
 	return SmcSuccess;
 }
