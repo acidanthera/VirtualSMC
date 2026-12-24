@@ -368,6 +368,10 @@ IOSMBusStatus SMCSMBusController::startRequest(IOSMBusRequest *request) {
 		return kIOSMBusStatusUnknownFailure;
 	}
 
+	// Requests received before the timer exists are handled by its first run
+	if (timer && requestQueue->getCount() == 1)
+		timer->setTimeoutMS(TimerTimeoutMs);
+
 	IOSimpleLockLock(BatteryManager::getShared()->stateLock);
 	BatteryManager::getShared()->lastAccess = getCurrentTimeNs();
 	IOSimpleLockUnlock(BatteryManager::getShared()->stateLock);
@@ -376,8 +380,6 @@ IOSMBusStatus SMCSMBusController::startRequest(IOSMBusRequest *request) {
 }
 
 void SMCSMBusController::handleBatteryCommandsEvent() {
-	timer->setTimeoutMS(TimerTimeoutMs);
-
 	// requestQueue contains objects owned by two parties:
 	// 1. requestQueue itself, as the addition of any object retains it
 	// 2. IOSMBusController, since it does not release the object after passing it
