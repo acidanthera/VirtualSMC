@@ -83,6 +83,12 @@ bool ACPIBattery::getBatteryInfo(BatteryInfo &bi, bool extended) {
 
 	info->release();
 
+	// Some firmware returns success with every value unknown when it cannot read the battery
+	if (bi.designCapacity == BatteryInfo::ValueUnknown && bi.state.lastFullChargeCapacity == BatteryInfo::ValueUnknown) {
+		DBGLOG("acpib", "battery %d information is not available", id);
+		return false;
+	}
+
 	if (supplementConfig < 0) {
 		OSObject *supplement = nullptr;
 		uint32_t res;
@@ -201,6 +207,17 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 	IOSimpleLockLock(batteryInfoLock);
 	auto st = batteryInfo->state;
 	IOSimpleLockUnlock(batteryInfoLock);
+
+	// Some firmware returns success with every value unknown when it cannot read the battery.
+	// Keep the previous status then, or the unknown capacity is capped to a full battery.
+	if (st.lastRemainingCapacity &&
+		getNumberFromArray(status, BSTPresentRate) == BatteryInfo::ValueUnknown &&
+		getNumberFromArray(status, BSTRemainingCapacity) == BatteryInfo::ValueUnknown &&
+		getNumberFromArray(status, BSTPresentVoltage) == BatteryInfo::ValueUnknown) {
+		DBGLOG("acpib", "battery %d status is not available", id);
+		acpi->release();
+		return st.needUpdate ? false : st.batteryIsFull;
+	}
 
 	if (supplementConfig > 0) {
 		OSObject *supplement = nullptr;
@@ -458,11 +475,12 @@ bool ACPIBattery::updateStaticStatus(bool *calculatedACAdapterConnection) {
 			if (!getBatteryInfo(bi, true) && !getBatteryInfo(bi, false))
 				bi.connected = false;
 
-			if (calculatedACAdapterConnection)
-				*calculatedACAdapterConnection = bi.state.calculatedACAdapterConnected;
-
 			IOSimpleLockLock(batteryInfoLock);
-			*batteryInfo = bi;
+			// Keep the previous information when it cannot be read now, needUpdate makes the next poll try again
+			if (bi.connected || !batteryInfo->connected)
+				*batteryInfo = bi;
+			if (calculatedACAdapterConnection)
+				*calculatedACAdapterConnection = batteryInfo->state.calculatedACAdapterConnected;
 			IOSimpleLockUnlock(batteryInfoLock);
 
 			DBGLOG("acpib", "battery %d connected or updated -> %d", id, bi.connected);
