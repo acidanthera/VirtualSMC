@@ -121,6 +121,10 @@ void SMCProcessor::staticThreadEntry(thread_call_param_t param0, thread_call_par
 	
 	DBGLOG("scpu", "staticThreadEntry for CPU number %u is started", cpu);
 
+	// Ignore hyper-threaded cores
+	if (that->cpuTopology.numberToLogical[cpu] >= that->cpuTopology.physicalCount[that->cpuTopology.numberToPackage[cpu]])
+		return;
+
 	if (!that->bindCurrentThreadToCpu(cpu))
 		return;
 #ifdef DEBUG
@@ -140,11 +144,8 @@ void SMCProcessor::updateCounters(uint32_t cpu) {
 	if (cpu >= CPUInfo::MaxCpus)
 		return;
 
-	// Ignore hyper-threaded cores
 	auto package = cpuTopology.numberToPackage[cpu];
 	auto logical = cpuTopology.numberToLogical[cpu];
-	if (logical >= cpuTopology.physicalCount[package])
-		return;
 
 	uint64_t msr = 0;
 
@@ -166,6 +167,10 @@ void SMCProcessor::updateCounters(uint32_t cpu) {
 		}
 
 		// Energy counters
+		IOSimpleLockLock(counterLock);
+		counters.energyTimeAfter[package] = getCurrentTimeNs();
+		if (counters.energyTimeBefore[package] == 0)
+			counters.energyTimeBefore[package] = counters.energyTimeAfter[package];
 		for (size_t i = 0; i < Counters::EnergyTotal; i++) {
 			if (counters.eventFlags & Counters::energyFlags(i)) {
 				msr = rdmsr64(Counters::energyMsrs(i));
@@ -174,6 +179,7 @@ void SMCProcessor::updateCounters(uint32_t cpu) {
 					counters.energyBefore[package][i] = msr;
 			}
 		}
+		IOSimpleLockUnlock(counterLock);
 
 		// Voltage support
 		if (counters.eventFlags & Counters::Voltage) {
@@ -188,23 +194,24 @@ void SMCProcessor::timerCallback() {
 	if (counters.eventFlags) {
 		auto time = getCurrentTimeNs();
 		auto timerDelta = time - timerEventLastTime;
-		auto energyDelta = time - timerEnergyLastTime;
 
 		timerEventLastTime = time;
 
-		// Recalculate real energy values after time
-		if (energyDelta >= MinDeltaForRescheduleNs && (counters.eventFlags & Counters::PowerAny)) {
-			timerEnergyLastTime = time;
+		// Recalculate real energy values once there is a new sample
+		if (counters.eventFlags & Counters::PowerAny) {
 			for (size_t i = 0; i < cpuTopology.packageCount; i++) {
+				// The counters are read on another thread, so use the time between its samples
+				auto energyDelta = counters.energyTimeAfter[i] - counters.energyTimeBefore[i];
+				if (energyDelta < MinDeltaForRescheduleNs)
+					continue;
+				counters.energyTimeBefore[i] = counters.energyTimeAfter[i];
 				for (size_t j = 0; j < Counters::EnergyTotal; j++) {
-					double p;
-					if (counters.energyAfter[i][j] < counters.energyBefore[i][j])
-						p = UINT64_MAX - counters.energyBefore[i][j] + counters.energyAfter[i][j];
-					else
-						p = counters.energyAfter[i][j] - counters.energyBefore[i][j];
-
+					// The 32-bit counters wrap around and start again after sleep, keep the last value then
+					if (counters.energyAfter[i][j] >= counters.energyBefore[i][j]) {
+						double p = counters.energyAfter[i][j] - counters.energyBefore[i][j];
+						counters.power[i][j] = p / (energyDelta / 1000000000.0) * counters.energyUnits[i];
+					}
 					counters.energyBefore[i][j] = counters.energyAfter[i][j];
-					counters.power[i][j] = p / (energyDelta / 1000000000.0) * counters.energyUnits[i];
 				}
 			}
 		}
