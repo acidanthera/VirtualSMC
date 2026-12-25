@@ -300,6 +300,10 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 	if (st.remainingCapacity > st.lastFullChargeCapacity)
 		st.remainingCapacity = st.lastFullChargeCapacity;
 
+	// There is no earlier capacity to compare the first reading with
+	if (!st.lastRemainingCapacity)
+		st.lastRemainingCapacity = st.remainingCapacity;
+
 	// Average rate calculation
 	if (supplementConfig & (1U << BSSAverageRate)) {
 		st.averageRate = st.signedAverageRateHW < 0 ? -st.signedAverageRateHW : st.signedAverageRateHW;
