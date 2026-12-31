@@ -318,7 +318,7 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 	};
 	const uint32_t rawState = st.state & BSTStateMask;
 	if ((rawState == BSTNotCharging && isNearFull(97)) ||
-	    (rawState == BSTCharging && st.presentRate == 0 && isNearFull(99))) {
+	    (rawState == BSTCharging && st.presentRate == 0 && isNearFull(95))) {
 		st.remainingCapacity = st.lastFullChargeCapacity;
 		st.lastRemainingCapacity = st.remainingCapacity;
 		st.presentRate = 0;
