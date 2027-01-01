@@ -140,6 +140,8 @@ class EXPORT SMCProcessor : public IOService {
 		 */
 		uint64_t energyBefore[CPUInfo::MaxCpus][EnergyTotal] {};
 		uint64_t energyAfter[CPUInfo::MaxCpus][EnergyTotal] {};
+		uint64_t energyTimeBefore[CPUInfo::MaxCpus] {};
+		uint64_t energyTimeAfter[CPUInfo::MaxCpus] {};
 		float power[CPUInfo::MaxCpus][EnergyTotal] {};
 
 		constexpr static uint16_t energyMsrs(size_t i) {
@@ -197,11 +199,6 @@ class EXPORT SMCProcessor : public IOService {
 	 *  Last timer trigger timestamp in nanoseconds
 	 */
 	uint64_t timerEventLastTime {0};
-
-	/**
-	 *  Last energy calculation timestamp in nanoseconds
-	 */
-	uint64_t timerEnergyLastTime {0};
 
 	/**
 	 *  Read CPU generation
