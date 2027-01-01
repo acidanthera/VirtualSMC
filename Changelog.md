@@ -2,6 +2,8 @@ VirtualSMC Changelog
 ====================
 #### v1.3.9
 - Added support for Nuvoton NCT6701D in SMCSuperIO, thx @zld96969
+- Fixed first battery rate estimate after boot in SMCBatteryManager
+- Stopped the SMCBatteryManager request timer from running when there are no requests
 
 #### v1.3.8
 - Reduced unneeded power source notifications to remove repeated "PMRD: clamshell closed 0, disabled 0/0, desktopMode 0, ac 0" messages in kernel log
