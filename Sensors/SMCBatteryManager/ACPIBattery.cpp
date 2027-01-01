@@ -300,6 +300,32 @@ bool ACPIBattery::updateRealTimeStatus(bool quickPoll) {
 	if (st.remainingCapacity > st.lastFullChargeCapacity)
 		st.remainingCapacity = st.lastFullChargeCapacity;
 
+	// Many ECs stop charging slightly below the last full charge capacity
+	// (or keep the charging bit set with a zero present rate once charging
+	// has ended). macOS then sees a battery that is neither fully charged
+	// nor charging and powerd fails its charging state update, which can
+	// result in repeated battery polls and wake requests.
+	// Normalize such near-full readings to a fully charged battery, matching
+	// what SSDT-BATFULL does for the "not charging" case.
+	auto isNearFull = [&st](uint32_t percent) -> bool {
+		return st.lastFullChargeCapacity != 0 &&
+		       st.lastFullChargeCapacity != BatteryInfo::ValueUnknown &&
+		       st.remainingCapacity != 0 &&
+		       st.remainingCapacity != BatteryInfo::ValueUnknown &&
+		       st.remainingCapacity <= st.lastFullChargeCapacity &&
+		       static_cast<uint64_t>(st.remainingCapacity) * 100 >=
+		       static_cast<uint64_t>(st.lastFullChargeCapacity) * percent;
+	};
+	const uint32_t rawState = st.state & BSTStateMask;
+	if ((rawState == BSTNotCharging && isNearFull(97)) ||
+	    (rawState == BSTCharging && st.presentRate == 0 && isNearFull(95))) {
+		st.remainingCapacity = st.lastFullChargeCapacity;
+		st.lastRemainingCapacity = st.remainingCapacity;
+		st.presentRate = 0;
+		st.averageRate = 0;
+		st.state &= ~static_cast<uint32_t>(BSTStateMask);
+	}
+
 	// Average rate calculation
 	if (supplementConfig & (1U << BSSAverageRate)) {
 		st.averageRate = st.signedAverageRateHW < 0 ? -st.signedAverageRateHW : st.signedAverageRateHW;
