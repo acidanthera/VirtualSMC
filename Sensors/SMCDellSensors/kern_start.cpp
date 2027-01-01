@@ -27,7 +27,7 @@ static const char *bootargBeta[] {
 PluginConfiguration ADDPR(config) {
 	xStringify(PRODUCT_NAME),
 	parseModuleVersion(xStringify(MODULE_VERSION)),
-	LiluAPI::AllowNormal | LiluAPI::AllowInstallerRecovery | LiluAPI::AllowSafeMode,
+	LiluAPI::AllowNormal,
 	bootargOff,
 	arrsize(bootargOff),
 	bootargDebug,
@@ -35,7 +35,7 @@ PluginConfiguration ADDPR(config) {
 	bootargBeta,
 	arrsize(bootargBeta),
 	KernelVersion::MountainLion,
-	KernelVersion::BigSur,
+	KernelVersion::Tahoe,
 	[]() {
 		hooks.init();
 	}
